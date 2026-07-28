@@ -122,6 +122,50 @@ for (const n of [4, 8, 16, 5, 6, 11]) {
   check(`n=${n} champion has at most 1 loss`, champLosses <= 1, champLosses);
 }
 
+console.log("\n=== DRAW IS DETERMINISTIC (wizard preview must match reality) ===");
+{
+  // The wizard previews a draw by running the generator, then runs it again on
+  // create. Identical inputs must produce an identical draw or the preview lies.
+  const draw = (b: TournamentBundle) => {
+    const seat = new Map(b.participants.map((p) => [p.id, p.name]));
+    const groups = b.participants
+      .map((p) => `${p.name}@${p.group_name}`)
+      .sort()
+      .join("|");
+    const openers = b.matches
+      .filter((m) => m.bracket === "winners" && m.round === 0)
+      .sort((a, x) => a.slot - x.slot)
+      .map(
+        (m) =>
+          `${JSON.stringify(m.home_source)}v${JSON.stringify(m.away_source)}`,
+      )
+      .join("|");
+    return { groups, openers, seat };
+  };
+
+  for (const [n, groups] of [[16, 4], [12, 3], [8, 2], [30, 6], [23, 5]] as [number, number][]) {
+    const opts = { groupCount: groups, advancePerGroup: 2 };
+    const a = draw(makeBundle("groups_knockout", n, opts));
+    const b = draw(makeBundle("groups_knockout", n, opts));
+    check(`n=${n}/${groups}: group assignment is stable`, a.groups === b.groups);
+    check(`n=${n}/${groups}: knockout crossover is stable`, a.openers === b.openers);
+  }
+
+  // and the ids really are the only thing that differs between two runs
+  const one = makeBundle("groups_knockout", 16, { groupCount: 4, advancePerGroup: 2 });
+  const two = makeBundle("groups_knockout", 16, { groupCount: 4, advancePerGroup: 2 });
+  check(
+    "ids differ between runs",
+    one.tournament.id !== two.tournament.id &&
+      one.participants[0].id !== two.participants[0].id,
+  );
+  check(
+    "match counts identical",
+    one.matches.length === two.matches.length,
+    [one.matches.length, two.matches.length],
+  );
+}
+
 console.log("\n=== EDIT A RESULT (downstream invalidation) ===");
 {
   let b = makeBundle("single_elimination", 4);

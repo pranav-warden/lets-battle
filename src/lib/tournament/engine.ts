@@ -407,11 +407,15 @@ export function computeStandings(
   return table;
 }
 
-/** Text shown in a slot that has no participant yet. */
-export function slotPlaceholder(source: SlotSource | null): string {
+/**
+ * Text shown in a slot that has no participant yet. `short` drops the word
+ * "Group" for tight side-by-side layouts where the context is already clear.
+ */
+export function slotPlaceholder(source: SlotSource | null, short = false): string {
   if (!source) return "Bye";
   if (source.kind === "match") return source.label;
-  if (source.position === 1) return `Winner Group ${source.group}`;
-  if (source.position === 2) return `Runner-up Group ${source.group}`;
-  return `${ordinal(source.position)} Group ${source.group}`;
+  const where = short ? source.group : `Group ${source.group}`;
+  if (source.position === 1) return `Winner ${where}`;
+  if (source.position === 2) return `Runner-up ${where}`;
+  return `${ordinal(source.position)} ${where}`;
 }

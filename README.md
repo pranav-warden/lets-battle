@@ -9,7 +9,7 @@ results come in.
 | Format | What it does |
 | --- | --- |
 | **Knockout** | Single elimination. Non-power-of-two fields get first-round byes, handed to the top seeds. |
-| **Groups + Knockout** | World Cup style: round-robin groups, then the top finishers cross over into a knockout bracket. |
+| **Groups + Knockout** | World Cup style: round-robin groups, then the top finishers cross over into a knockout bracket. The wizard previews the draw before you commit. |
 | **League** | Single round-robin, 3 points a win, 1 a draw. |
 | **Double Elimination** | Winners and losers brackets, grand final, and a bracket reset if the losers-bracket side wins it. |
 
@@ -84,7 +84,9 @@ instead of leaving a stale bracket behind.
 npm test
 ```
 
-Covers each format across a range of field sizes, plus 382 randomised
+Covers each format across a range of field sizes, checks the draw is
+deterministic (the wizard's group preview runs the real generator, so a
+non-deterministic draw would make the preview lie), plus 382 randomised
 tournaments checking that every bracket resolves, nobody exceeds their allowed
 losses, champions are legitimate, and grand-final resets fire.
 

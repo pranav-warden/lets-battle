@@ -2,9 +2,19 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Loader2, Minus, Plus, Shuffle, Sparkles } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronDown,
+  Eye,
+  Loader2,
+  Minus,
+  Plus,
+  Shuffle,
+  Sparkles,
+} from "lucide-react";
 import { AppShell, TopBar } from "@/components/app-shell";
-import { Badge, Card } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
+import { DrawPreview } from "@/components/tournament/draw-preview";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { FORMATS, SPORT_PRESETS } from "@/lib/formats";
@@ -43,6 +53,21 @@ export default function NewTournamentPage() {
     );
   }
 
+  /**
+   * Seeding order is what decides the draw, so redrawing means reshuffling the
+   * line-up from step two.
+   */
+  function reshuffle() {
+    setNames((prev) => {
+      const next = [...prev];
+      for (let i = next.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [next[i], next[j]] = [next[j], next[i]];
+      }
+      return next;
+    });
+  }
+
   const groupOptions = useMemo(
     () => [2, 3, 4, 5, 6, 7, 8].filter((g) => Math.floor(count / g) >= 2),
     [count],
@@ -55,7 +80,10 @@ export default function NewTournamentPage() {
   const smallestGroup = Math.floor(count / safeGroupCount);
   const safeAdvance = Math.min(advance, smallestGroup);
 
-  const cleanNames = names.map((n, i) => n.trim() || `Team ${i + 1}`);
+  const cleanNames = useMemo(
+    () => names.map((n, i) => n.trim() || `Team ${i + 1}`),
+    [names],
+  );
   const duplicates = useMemo(() => {
     const seen = new Set<string>();
     const dupes = new Set<string>();
@@ -140,6 +168,7 @@ export default function NewTournamentPage() {
           setNames={setNames}
           duplicates={duplicates}
           cleanNames={cleanNames}
+          onShuffle={reshuffle}
           onNext={() => setStep(2)}
         />
       ) : null}
@@ -150,12 +179,14 @@ export default function NewTournamentPage() {
           format={activeFormat.id}
           setFormat={setFormat}
           count={count}
+          cleanNames={cleanNames}
           groupOptions={groupOptions}
           groupCount={safeGroupCount}
           setGroupCount={setGroupCount}
           advance={safeAdvance}
           setAdvance={setAdvance}
           smallestGroup={smallestGroup}
+          onReshuffle={reshuffle}
           saving={saving}
           error={error}
           onCreate={create}
@@ -256,6 +287,7 @@ function StepEntrants({
   setNames,
   duplicates,
   cleanNames,
+  onShuffle,
   onNext,
 }: {
   count: number;
@@ -264,19 +296,9 @@ function StepEntrants({
   setNames: (fn: (prev: string[]) => string[]) => void;
   duplicates: Set<string>;
   cleanNames: string[];
+  onShuffle: () => void;
   onNext: () => void;
 }) {
-  function shuffle() {
-    setNames((prev) => {
-      const next = [...prev];
-      for (let i = next.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [next[i], next[j]] = [next[j], next[i]];
-      }
-      return next;
-    });
-  }
-
   return (
     <div className="space-y-7">
       <div>
@@ -329,7 +351,7 @@ function StepEntrants({
       <div>
         <div className="mb-3 flex items-center justify-between">
           <Label>Line-up</Label>
-          <Button variant="ghost" size="sm" onClick={shuffle}>
+          <Button variant="ghost" size="sm" onClick={onShuffle}>
             <Shuffle /> Shuffle seeds
           </Button>
         </div>
@@ -383,12 +405,14 @@ function StepFormat({
   format,
   setFormat,
   count,
+  cleanNames,
   groupOptions,
   groupCount,
   setGroupCount,
   advance,
   setAdvance,
   smallestGroup,
+  onReshuffle,
   saving,
   error,
   onCreate,
@@ -398,19 +422,40 @@ function StepFormat({
   format: TournamentFormat;
   setFormat: (f: TournamentFormat) => void;
   count: number;
+  cleanNames: string[];
   groupOptions: number[];
   groupCount: number;
   setGroupCount: (n: number) => void;
   advance: number;
   setAdvance: (n: number) => void;
   smallestGroup: number;
+  onReshuffle: () => void;
   saving: boolean;
   error: string | null;
   onCreate: () => void;
   title: string;
 }) {
+  const [showDraw, setShowDraw] = useState(false);
   const showGroups = format === "groups_knockout" && groupOptions.length > 0;
   const qualifiers = groupCount * advance;
+
+  // Built with the real generator, so the draw shown here is the draw created.
+  // Only the seeding order affects it, so the throwaway name/sport are fine.
+  const preview = useMemo(() => {
+    if (!showGroups || !showDraw) return null;
+    try {
+      return generateTournament({
+        name: "Preview",
+        sport: "Preview",
+        format: "groups_knockout",
+        participantNames: cleanNames,
+        groupCount,
+        advancePerGroup: advance,
+      });
+    } catch {
+      return null;
+    }
+  }, [showGroups, showDraw, cleanNames, groupCount, advance]);
 
   return (
     <div className="space-y-7">
@@ -460,14 +505,14 @@ function StepFormat({
         <Card className="space-y-5 p-4">
           <div>
             <Label className="mb-2.5 block">Number of groups</Label>
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
               {groupOptions.map((g) => (
                 <button
                   key={g}
                   type="button"
                   onClick={() => setGroupCount(g)}
                   className={cn(
-                    "tabular min-w-11 rounded-xl border px-3 py-2 text-sm font-bold transition-colors",
+                    "tabular rounded-xl border px-3 py-2 text-sm font-bold transition-colors",
                     g === groupCount
                       ? "border-volt-500/50 bg-volt-500/10 text-volt-300"
                       : "border-[var(--hairline)] text-muted-ink hover:text-chalk",
@@ -511,6 +556,57 @@ function StepFormat({
                 : ""}
               .
             </p>
+            {advance >= smallestGroup ? (
+              <p className="mt-1.5 text-xs text-gold-400">
+                That advances everyone — the group stage would seed the bracket
+                rather than knock anybody out.
+              </p>
+            ) : null}
+          </div>
+
+          <div className="border-t border-[var(--hairline)] pt-4">
+            <button
+              type="button"
+              onClick={() => setShowDraw((open) => !open)}
+              aria-expanded={showDraw}
+              className="flex w-full items-center justify-between gap-3 text-left"
+            >
+              <span className="flex items-center gap-2 text-sm font-semibold">
+                <Eye className="size-4 text-volt-400" />
+                Preview the draw
+              </span>
+              <ChevronDown
+                aria-hidden
+                className={cn(
+                  "size-4 shrink-0 text-faint-ink transition-transform",
+                  showDraw && "rotate-180",
+                )}
+              />
+            </button>
+
+            {showDraw ? (
+              preview ? (
+                <div className="mt-4">
+                  <DrawPreview bundle={preview} />
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="mt-4 w-full"
+                    onClick={onReshuffle}
+                  >
+                    <Shuffle /> Redraw
+                  </Button>
+                </div>
+              ) : (
+                <p className="mt-3 text-xs text-muted-ink">
+                  Couldn&rsquo;t build a draw from these settings.
+                </p>
+              )
+            ) : (
+              <p className="mt-1.5 text-xs text-faint-ink">
+                See exactly which entrants land in each group before you commit.
+              </p>
+            )}
           </div>
         </Card>
       ) : null}
