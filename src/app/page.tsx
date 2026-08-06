@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { PasswordDialog } from "@/components/tournament/password-dialog";
 import { getFormat, sportEmoji } from "@/lib/formats";
 import { deleteTournament, listTournaments, storageBackend } from "@/lib/store";
-import { forgetPassword, recallPassword, WrongPasswordError } from "@/lib/password";
+import { forgetPassword, WrongPasswordError } from "@/lib/password";
 import type { Tournament } from "@/lib/types";
 
 export default function HomePage() {
@@ -41,15 +41,15 @@ export default function HomePage() {
     }
   }
 
-  /** Protected tournaments ask for the password before deleting. */
+  /**
+   * A protected tournament ALWAYS re-asks before deleting, even when this tab
+   * already knows the password from creating or opening it. Deletion cannot be
+   * undone, and the session cache exists to save re-typing while browsing — not
+   * to authorise a destructive action on a device someone else may be holding.
+   */
   function requestDelete(t: Tournament) {
     if (!t.is_protected) {
       void remove(t.id, null);
-      return;
-    }
-    const known = recallPassword(t.id);
-    if (known) {
-      void remove(t.id, known);
       return;
     }
     setPendingDelete(t);
