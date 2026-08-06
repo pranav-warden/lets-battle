@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Loader2 } from "lucide-react";
+import { Loader2, Lock, LockOpen } from "lucide-react";
 import { AppShell, TopBar } from "@/components/app-shell";
 import { Badge, Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -12,8 +12,21 @@ import { Fixtures } from "./fixtures";
 import { StandingsTable } from "./standings";
 import { ScoreDialog } from "./score-dialog";
 import { ChampionBanner } from "./champion-banner";
+import { PasswordDialog } from "./password-dialog";
+import { LockDialog } from "./lock-dialog";
 import { getFormat, sportEmoji } from "@/lib/formats";
-import { getTournament, saveTournament } from "@/lib/store";
+import {
+  getTournament,
+  saveTournament,
+  setTournamentPassword,
+  TournamentNotFoundError,
+} from "@/lib/store";
+import {
+  forgetPassword,
+  recallPassword,
+  rememberPassword,
+  WrongPasswordError,
+} from "@/lib/password";
 import { applyResult, clearMatchResult, computeStandings } from "@/lib/tournament/engine";
 import { groupLetter } from "@/lib/tournament/seeding";
 import type { Match, TournamentBundle } from "@/lib/types";
@@ -21,24 +34,55 @@ import type { Match, TournamentBundle } from "@/lib/types";
 export function TournamentView({ id }: { id: string }) {
   const [bundle, setBundle] = useState<TournamentBundle | null>(null);
   const [missing, setMissing] = useState(false);
+  const [locked, setLocked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openMatch, setOpenMatch] = useState<Match | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
+  const [managingLock, setManagingLock] = useState(false);
+
+  /** The password for this tournament, once proven. Null while open/unlocked. */
+  const [password, setPassword] = useState<string | null>(() => recallPassword(id));
+
+  const load = useCallback(
+    async (secret: string | null) => {
+      try {
+        const found = await getTournament(id, secret);
+        setBundle(found);
+        setLocked(false);
+        setPassword(secret);
+        if (secret) rememberPassword(id, secret);
+        return found;
+      } catch (e) {
+        if (e instanceof WrongPasswordError) {
+          forgetPassword(id);
+          setLocked(true);
+          throw e;
+        }
+        if (e instanceof TournamentNotFoundError) setMissing(true);
+        else setError((e as Error).message);
+        return null;
+      }
+    },
+    [id],
+  );
 
   useEffect(() => {
-    getTournament(id)
-      .then((found) => (found ? setBundle(found) : setMissing(true)))
-      .catch((e: Error) => setError(e.message));
-  }, [id]);
+    // a remembered password is tried silently; a wrong one just shows the gate
+    void load(recallPassword(id)).catch(() => {});
+  }, [id, load]);
 
-  const persist = useCallback(async (next: TournamentBundle) => {
-    setBundle(next);
-    setError(null);
-    try {
-      await saveTournament(next);
-    } catch (e) {
-      setError(`Couldn't save: ${(e as Error).message}`);
-    }
-  }, []);
+  const persist = useCallback(
+    async (next: TournamentBundle) => {
+      setBundle(next);
+      setError(null);
+      try {
+        await saveTournament(next, password);
+      } catch (e) {
+        setError(`Couldn't save: ${(e as Error).message}`);
+      }
+    },
+    [password],
+  );
 
   const save = useCallback(
     async (matchId: string, home: number, away: number) => {
@@ -84,6 +128,37 @@ export function TournamentView({ id }: { id: string }) {
             <Link href="/">Back to your tournaments</Link>
           </Button>
         </Card>
+      </AppShell>
+    );
+  }
+
+  if (locked && !bundle) {
+    return (
+      <AppShell>
+        <TopBar back="/" title="Locked" />
+        <Card className="flex flex-col items-center px-6 py-12 text-center">
+          <div className="mb-4 flex size-14 items-center justify-center rounded-full bg-pitch-850">
+            <Lock className="size-6 text-volt-400" />
+          </div>
+          <p className="display text-lg">This tournament is protected</p>
+          <p className="mt-1.5 max-w-xs text-sm leading-relaxed text-muted-ink">
+            Enter its password to see the draw, the tables and the results.
+          </p>
+          <Button size="lg" className="mt-6 w-full sm:w-auto" onClick={() => setUnlocking(true)}>
+            <Lock /> Unlock
+          </Button>
+        </Card>
+
+        <PasswordDialog
+          open={unlocking}
+          title="Unlock tournament"
+          confirmLabel="Unlock"
+          onCancel={() => setUnlocking(false)}
+          onSubmit={async (entered) => {
+            await load(entered);
+            setUnlocking(false);
+          }}
+        />
       </AppShell>
     );
   }
@@ -136,6 +211,23 @@ export function TournamentView({ id }: { id: string }) {
           </span>
         }
         subtitle={`${tournament.sport} · ${format.name} · ${tournament.participant_count} entrants`}
+        action={
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={
+              tournament.is_protected ? "Change or remove password" : "Add a password"
+            }
+            title={tournament.is_protected ? "Password protected" : "Not protected"}
+            onClick={() => setManagingLock(true)}
+          >
+            {tournament.is_protected ? (
+              <Lock className="text-volt-400" />
+            ) : (
+              <LockOpen />
+            )}
+          </Button>
+        }
       />
 
       {champion ? (
@@ -278,6 +370,23 @@ export function TournamentView({ id }: { id: string }) {
         onClose={() => setOpenMatch(null)}
         onSave={save}
         onClear={clear}
+      />
+
+      <LockDialog
+        open={managingLock}
+        isProtected={tournament.is_protected}
+        onCancel={() => setManagingLock(false)}
+        onSave={async (next) => {
+          await setTournamentPassword(id, password, next);
+          if (next) rememberPassword(id, next);
+          else forgetPassword(id);
+          setPassword(next);
+          setBundle({
+            ...bundle,
+            tournament: { ...tournament, is_protected: Boolean(next) },
+          });
+          setManagingLock(false);
+        }}
       />
     </AppShell>
   );

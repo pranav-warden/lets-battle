@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test": "tsx src/lib/tournament/__tests__/formats.test.ts && tsx src/lib/tournament/__tests__/fuzz.test.ts"
+    "test": "tsx src/lib/tournament/__tests__/formats.test.ts && tsx src/lib/tournament/__tests__/fuzz.test.ts && tsx src/lib/__tests__/password.test.mts"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.6",

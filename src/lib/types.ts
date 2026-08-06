@@ -28,6 +28,11 @@ export interface Tournament {
   status: "active" | "complete";
   champion_id: string | null;
   created_at: string;
+  /**
+   * Whether a password is required to open or change this tournament. Derived
+   * server-side from the stored hash — the hash itself never leaves Postgres.
+   */
+  is_protected: boolean;
 }
 
 export interface Participant {

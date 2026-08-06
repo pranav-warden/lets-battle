@@ -6,7 +6,10 @@ import {
   ArrowRight,
   ChevronDown,
   Eye,
+  EyeOff,
   Loader2,
+  Lock,
+  LockOpen,
   Minus,
   Plus,
   Shuffle,
@@ -19,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { FORMATS, SPORT_PRESETS } from "@/lib/formats";
 import { createTournament } from "@/lib/store";
+import { rememberPassword } from "@/lib/password";
 import { generateTournament } from "@/lib/tournament/generate";
 import { bracketSize } from "@/lib/tournament/seeding";
 import { cn } from "@/lib/utils";
@@ -41,6 +45,7 @@ export default function NewTournamentPage() {
   const [format, setFormat] = useState<TournamentFormat>("single_elimination");
   const [groupCount, setGroupCount] = useState(2);
   const [advance, setAdvance] = useState(2);
+  const [password, setPassword] = useState("");
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -114,7 +119,10 @@ export default function NewTournamentPage() {
         groupCount: safeGroupCount,
         advancePerGroup: safeAdvance,
       });
-      await createTournament(bundle);
+      const secret = password.trim() ? password : null;
+      await createTournament(bundle, secret);
+      // so the creator isn't immediately asked for the password they just set
+      if (secret) rememberPassword(bundle.tournament.id, secret);
       router.push(`/t/${bundle.tournament.id}`);
     } catch (e) {
       setError((e as Error).message);
@@ -187,6 +195,8 @@ export default function NewTournamentPage() {
           setAdvance={setAdvance}
           smallestGroup={smallestGroup}
           onReshuffle={reshuffle}
+          password={password}
+          setPassword={setPassword}
           saving={saving}
           error={error}
           onCreate={create}
@@ -413,6 +423,8 @@ function StepFormat({
   setAdvance,
   smallestGroup,
   onReshuffle,
+  password,
+  setPassword,
   saving,
   error,
   onCreate,
@@ -430,12 +442,15 @@ function StepFormat({
   setAdvance: (n: number) => void;
   smallestGroup: number;
   onReshuffle: () => void;
+  password: string;
+  setPassword: (v: string) => void;
   saving: boolean;
   error: string | null;
   onCreate: () => void;
   title: string;
 }) {
   const [showDraw, setShowDraw] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const showGroups = format === "groups_knockout" && groupOptions.length > 0;
   const qualifiers = groupCount * advance;
 
@@ -610,6 +625,49 @@ function StepFormat({
           </div>
         </Card>
       ) : null}
+
+      <Card className="p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <Label className="flex items-center gap-2">
+              {password.trim() ? (
+                <Lock className="size-3.5 text-volt-400" />
+              ) : (
+                <LockOpen className="size-3.5" />
+              )}
+              Password
+            </Label>
+            <p className="mt-1.5 text-xs leading-relaxed text-faint-ink">
+              Optional. Set one and the tournament can&rsquo;t be opened, edited
+              or deleted without it.
+            </p>
+          </div>
+        </div>
+        <div className="relative mt-3">
+          <Input
+            type={showPassword ? "text" : "password"}
+            value={password}
+            autoComplete="new-password"
+            placeholder="Leave blank to keep it open"
+            onChange={(e) => setPassword(e.target.value)}
+            className="pr-12"
+          />
+          <button
+            type="button"
+            onClick={() => setShowPassword((s) => !s)}
+            aria-label={showPassword ? "Hide password" : "Show password"}
+            className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-faint-ink transition-colors hover:text-chalk"
+          >
+            {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+          </button>
+        </div>
+        {password.trim() ? (
+          <p className="mt-2.5 text-xs leading-relaxed text-gold-400">
+            There is no way to recover this — if you lose it, the tournament
+            can&rsquo;t be opened again.
+          </p>
+        ) : null}
+      </Card>
 
       {error ? (
         <Card className="border-red-500/30 bg-red-500/[0.07] p-4">

@@ -260,6 +260,7 @@ export function generateTournament(input: GenerateInput): TournamentBundle {
     status: "active",
     champion_id: null,
     created_at: new Date().toISOString(),
+    is_protected: false, // set by the store if the creator supplies a password
   };
 
   let matches: Match[] = [];

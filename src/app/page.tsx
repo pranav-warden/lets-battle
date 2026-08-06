@@ -6,14 +6,17 @@ import { HardDrive, Loader2, Plus, Trophy } from "lucide-react";
 import { AppShell, Wordmark } from "@/components/app-shell";
 import { Badge, Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { PasswordDialog } from "@/components/tournament/password-dialog";
 import { getFormat, sportEmoji } from "@/lib/formats";
 import { deleteTournament, listTournaments, storageBackend } from "@/lib/store";
+import { forgetPassword, recallPassword, WrongPasswordError } from "@/lib/password";
 import type { Tournament } from "@/lib/types";
 
 export default function HomePage() {
   const [tournaments, setTournaments] = useState<Tournament[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [backend, setBackend] = useState<"supabase" | "local">("local");
+  const [pendingDelete, setPendingDelete] = useState<Tournament | null>(null);
 
   useEffect(() => {
     setBackend(storageBackend());
@@ -25,15 +28,31 @@ export default function HomePage() {
       });
   }, []);
 
-  async function remove(id: string) {
+  async function remove(id: string, password: string | null) {
     const previous = tournaments ?? [];
-    setTournaments(previous.filter((t) => t.id !== id));
     try {
-      await deleteTournament(id);
+      await deleteTournament(id, password);
+      setTournaments(previous.filter((t) => t.id !== id));
+      forgetPassword(id);
     } catch (e) {
-      setTournaments(previous);
+      // let the dialog show the message rather than swallowing it up here
+      if (e instanceof WrongPasswordError) throw e;
       setError((e as Error).message);
     }
+  }
+
+  /** Protected tournaments ask for the password before deleting. */
+  function requestDelete(t: Tournament) {
+    if (!t.is_protected) {
+      void remove(t.id, null);
+      return;
+    }
+    const known = recallPassword(t.id);
+    if (known) {
+      void remove(t.id, known);
+      return;
+    }
+    setPendingDelete(t);
   }
 
   return (
@@ -107,11 +126,24 @@ export default function HomePage() {
         <ul className="grid gap-3 sm:grid-cols-2">
           {tournaments.map((t) => (
             <li key={t.id}>
-              <TournamentCard tournament={t} onDelete={() => remove(t.id)} />
+              <TournamentCard tournament={t} onDelete={() => requestDelete(t)} />
             </li>
           ))}
         </ul>
       )}
+
+      <PasswordDialog
+        open={pendingDelete !== null}
+        title="Delete this tournament?"
+        description={`${pendingDelete?.name ?? ""} is password protected.`}
+        confirmLabel="Delete"
+        danger
+        onCancel={() => setPendingDelete(null)}
+        onSubmit={async (password) => {
+          await remove(pendingDelete!.id, password);
+          setPendingDelete(null);
+        }}
+      />
     </AppShell>
   );
 }

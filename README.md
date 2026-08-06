@@ -30,7 +30,9 @@ badge in the header.
 
 1. Create a project at [supabase.com](https://supabase.com).
 2. Run [`supabase/schema.sql`](supabase/schema.sql) in the SQL editor
-   (Dashboard → SQL → New query).
+   (Dashboard → SQL → New query). It is idempotent — re-run it after pulling
+   changes to pick up new functions without losing data. If the app reports
+   that the schema is out of date, this is the fix.
 3. Put your real values in `.env.local`:
 
    ```
@@ -51,12 +53,50 @@ place.
 
 Tournaments already saved on-device are not migrated automatically.
 
-> **Before you make this public:** the shipped schema enables row level security
-> with `using (true)` policies, so anyone holding the anon key can read, edit and
-> delete any tournament. That is deliberate — it is what lets the app work with
-> no sign-in — but if this goes anywhere public, add Supabase Auth, put an
-> `owner_id` column on `tournaments`, and replace those policies with ownership
-> checks. There is a note to the same effect at the bottom of the schema file.
+## Password protection
+
+Any tournament can be given a password when you create it, or later from the
+padlock in its header. Without the password it cannot be opened, edited or
+deleted. Leaving it blank keeps the tournament open, which is the default.
+
+**The check runs inside Postgres, not in React.** That distinction matters here:
+the publishable key ships in the browser bundle, so a check written in the UI
+would be bypassed by anyone who queried the REST API directly. Instead:
+
+- `password_hash` (bcrypt, via `pgcrypto`) is **never granted to clients**. The
+  browser only receives a generated `is_protected` boolean, enough to know
+  whether to show the gate.
+- `participants` and `matches` are not readable by the anon role at all. The
+  only way in is `fetch_tournament(id, password)`, a `SECURITY DEFINER`
+  function that calls the guard before returning a row.
+- `save_tournament`, `delete_tournament` and `set_tournament_password` are
+  gated the same way.
+
+So a wrong password does not hide the data — the database never sends it.
+
+Entered passwords are cached in `sessionStorage` for the tab so you aren't
+re-prompted while navigating; closing the tab forgets them.
+
+### What this does *not* protect
+
+- **Tournament names and formats stay public.** The home page lists every
+  tournament, locked or not — the gate appears when you open one, the way a
+  password-protected PDF still shows up in a folder. Only the contents are
+  gated, so don't put anything sensitive in a title.
+- **Unlocked tournaments remain open to anyone with the anon key** — that is
+  what keeps the app usable without sign-in. It also means anyone who can reach
+  an unlocked tournament can put a password on it, so set one at creation if it
+  matters.
+- **There is no rate limiting** on password attempts.
+- **On-device mode is not secure.** Without Supabase, tournaments live in
+  `localStorage`; the password is PBKDF2-hashed (210k iterations, per-record
+  salt) and the UI honours it, but the tournament data sits in plaintext beside
+  it and anyone with the device can read it. It's a courtesy lock, not a
+  security boundary.
+
+If you need real per-user privacy, that is the point to add Supabase Auth, put
+an `owner_id uuid references auth.users` column on `tournaments`, and scope the
+policies to the owner.
 
 ## How it fits together
 
@@ -84,9 +124,11 @@ instead of leaving a stale bracket behind.
 npm test
 ```
 
-Covers each format across a range of field sizes, checks the draw is
-deterministic (the wizard's group preview runs the real generator, so a
-non-deterministic draw would make the preview lie), plus 382 randomised
+Covers each format across a range of field sizes, the on-device password path
+(open, save, delete, change and remove — each refused without the right
+password), checks the draw is deterministic (the wizard's group preview runs
+the real generator, so a non-deterministic draw would make the preview lie),
+plus 382 randomised
 tournaments checking that every bracket resolves, nobody exceeds their allowed
 losses, champions are legitimate, and grand-final resets fire.
 
